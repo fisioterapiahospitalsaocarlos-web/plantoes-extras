@@ -1,0 +1,213 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PLANTÕES EXTRAS</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f1f5f9;color:#172033;font-family:Arial,sans-serif}
+header{background:#123b63;color:white;padding:22px;text-align:center}
+main{max-width:1050px;margin:25px auto;padding:0 15px}
+.card{background:white;padding:20px;border-radius:12px;margin-bottom:18px;box-shadow:0 2px 8px #0000000c}
+h2{margin-top:0;color:#123b63}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:13px}
+label{display:block;font-weight:bold;margin:10px 0 5px}
+input,select{width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:7px;font-size:16px}
+button{padding:12px 18px;border:0;border-radius:7px;background:#1769aa;color:white;font-weight:bold;cursor:pointer;margin-top:12px}
+button.danger{background:#b42318}
+button.secondary{background:#475569}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.stat{background:#eaf3fb;padding:16px;border-radius:9px}
+.stat strong{display:block;font-size:24px;color:#123b63;margin-top:7px}
+table{width:100%;border-collapse:collapse;min-width:700px}
+th,td{padding:11px;border-bottom:1px solid #e2e8f0;text-align:left}
+th{background:#f8fafc}
+.tablewrap{overflow-x:auto}
+.hidden{display:none}
+#mensagem{margin-top:12px;font-weight:bold}
+small{color:#64748b}
+</style>
+</head>
+<body>
+<header>
+<h1>PLANTÕES EXTRAS</h1>
+<p>Controle de plantões e relatórios mensais</p>
+</header>
+
+<main>
+<section class="card" id="login">
+<h2>Acesso do administrador</h2>
+<label>E-mail</label>
+<input id="email" type="email" placeholder="Seu e-mail">
+<label>Senha</label>
+<input id="senha" type="password" placeholder="Sua senha">
+<button onclick="entrar()">Entrar</button>
+<div id="erroLogin"></div>
+</section>
+
+<section id="painel" class="hidden">
+<div class="card">
+<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap">
+<h2>Painel mensal</h2>
+<button class="secondary" onclick="sair()">Sair</button>
+</div>
+<label>Selecione o mês</label>
+<input type="month" id="mes" onchange="carregar()">
+<div class="stats" style="margin-top:15px">
+<div class="stat">Quantidade de plantões<strong id="qtd">0</strong></div>
+<div class="stat">Total de horas<strong id="horas">0</strong></div>
+<div class="stat">Total em valores<strong id="total">R$ 0,00</strong></div>
+</div>
+</div>
+
+<div class="card">
+<h2>Novo plantão</h2>
+<form id="formPlantao">
+<div class="grid">
+<div><label>Nome do funcionário</label><input id="funcionario" required placeholder="Nome completo"></div>
+<div><label>Data</label><input id="data" type="date" required></div>
+<div><label>Setor / local</label><input id="setor" required placeholder="Ex.: UTI"></div>
+<div><label>Horas</label><input id="horasInput" type="number" min="0.01" step="0.01" required></div>
+<div><label>Valor (R$)</label><input id="valor" type="number" min="0" step="0.01" value="0" required></div>
+<div><label>Status</label>
+<select id="status">
+<option>Disponível</option><option>Reservado</option><option>Realizado</option>
+</select></div>
+</div>
+<button type="submit">Salvar plantão</button>
+</form>
+<div id="mensagem"></div>
+</div>
+
+<div class="card">
+<h2>Plantões do mês</h2>
+<div class="tablewrap">
+<table>
+<thead><tr><th>Funcionário</th><th>Data</th><th>Setor</th><th>Horas</th><th>Valor</th><th>Status</th><th>Ação</th></tr></thead>
+<tbody id="lista"></tbody>
+</table>
+</div>
+<p><small>Os funcionários são cadastrados automaticamente quando o primeiro plantão é salvo.</small></p>
+</div>
+</section>
+</main>
+
+<script>
+const SUPABASE_URL = "https://ouzkfdufsrrvbumxhmjn.supabase.co";
+const SUPABASE_KEY = "sb_publishable_eNPVFfWoYI7beIEasToIow_urdWGjkc";
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+let usuario = null;
+
+function moeda(v){
+ return Number(v || 0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+}
+function escapar(v){
+ return String(v ?? "").replace(/[&<>"']/g,c=>({
+ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+ }[c]));
+}
+function mesAtual(){
+ const d=new Date();
+ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");
+}
+function intervaloMes(){
+ const m=document.getElementById("mes").value;
+ const [ano,mes]=m.split("-").map(Number);
+ return {
+ inicio:`${ano}-${String(mes).padStart(2,"0")}-01`,
+ fim: mes===12 ? `${ano+1}-01-01` : `${ano}-${String(mes+1).padStart(2,"0")}-01`
+ };
+}
+
+async function entrar(){
+ const email=document.getElementById("email").value.trim();
+ const password=document.getElementById("senha").value;
+ const erro=document.getElementById("erroLogin");
+ erro.textContent="Entrando...";
+ const {data,error}=await db.auth.signInWithPassword({email,password});
+ if(error){erro.textContent="Não foi possível entrar: "+error.message;return;}
+ usuario=data.user;
+ mostrarPainel();
+}
+async function sair(){
+ await db.auth.signOut();
+ usuario=null;
+ document.getElementById("painel").classList.add("hidden");
+ document.getElementById("login").classList.remove("hidden");
+}
+function mostrarPainel(){
+ document.getElementById("login").classList.add("hidden");
+ document.getElementById("painel").classList.remove("hidden");
+ document.getElementById("mes").value=mesAtual();
+ document.getElementById("data").value=new Date().toISOString().slice(0,10);
+ carregar();
+}
+
+async function carregar(){
+ const {inicio,fim}=intervaloMes();
+ const {data,error}=await db.from("plantoes")
+ .select("id,funcionario_nome,data_plantao,setor,horas,valor,status")
+ .gte("data_plantao",inicio).lt("data_plantao",fim)
+ .order("data_plantao",{ascending:true});
+ if(error){document.getElementById("mensagem").textContent="Erro ao carregar: "+error.message;return;}
+ const linhas=data||[];
+ document.getElementById("qtd").textContent=linhas.length;
+ document.getElementById("horas").textContent=linhas.reduce((s,p)=>s+Number(p.horas),0).toLocaleString("pt-BR");
+ document.getElementById("total").textContent=moeda(linhas.reduce((s,p)=>s+Number(p.valor),0));
+ document.getElementById("lista").innerHTML=linhas.map(p=>`
+ <tr>
+ <td>${escapar(p.funcionario_nome)}</td>
+ <td>${escapar(p.data_plantao)}</td>
+ <td>${escapar(p.setor)}</td>
+ <td>${escapar(p.horas)}</td>
+ <td>${moeda(p.valor)}</td>
+ <td><select onchange="alterarStatus('${p.id}',this.value)">
+ ${["Disponível","Reservado","Realizado"].map(s=>`<option ${p.status===s?"selected":""}>${s}</option>`).join("")}
+ </select></td>
+ <td><button class="danger" onclick="excluir('${p.id}')">Excluir</button></td>
+ </tr>`).join("");
+ if(!linhas.length) document.getElementById("lista").innerHTML='<tr><td colspan="7">Nenhum plantão cadastrado neste mês.</td></tr>';
+}
+
+document.getElementById("formPlantao").addEventListener("submit",async e=>{
+ e.preventDefault();
+ const mensagem=document.getElementById("mensagem");
+ mensagem.textContent="Salvando...";
+ const registro={
+ funcionario_nome:document.getElementById("funcionario").value.trim(),
+ data_plantao:document.getElementById("data").value,
+ setor:document.getElementById("setor").value.trim(),
+ horas:Number(document.getElementById("horasInput").value),
+ valor:Number(document.getElementById("valor").value),
+ status:document.getElementById("status").value
+ };
+ const {error}=await db.from("plantoes").insert(registro);
+ if(error){mensagem.textContent="Erro ao salvar: "+error.message;return;}
+ mensagem.textContent="Plantão salvo com sucesso!";
+ e.target.reset();
+ document.getElementById("data").value=new Date().toISOString().slice(0,10);
+ document.getElementById("valor").value="0";
+ await carregar();
+});
+
+async function alterarStatus(id,status){
+ const {error}=await db.from("plantoes").update({status}).eq("id",id);
+ if(error){alert("Erro ao alterar status: "+error.message);carregar();}
+}
+async function excluir(id){
+ if(!confirm("Deseja realmente excluir este plantão?"))return;
+ const {error}=await db.from("plantoes").delete().eq("id",id);
+ if(error){alert("Erro ao excluir: "+error.message);return;}
+ carregar();
+}
+
+db.auth.getSession().then(({data})=>{
+ if(data.session){usuario=data.session.user;mostrarPainel();}
+});
+</script>
+</body>
+</html>
