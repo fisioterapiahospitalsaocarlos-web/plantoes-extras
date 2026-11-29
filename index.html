@@ -5,11 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>PLANTÕES EXTRAS</title>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2">
- async function gerarRelatorio() {
-  const nome = document.getElementById("funcionarioRelatorio").value;
-  const mes = document.getElementById("mesRelatorio").value;
-  const area = document.getElementById("conteudoRelatorio");
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   if (!nome || !mes) {
     area.innerHTML = "<p>Selecione o funcionário e o mês.</p>";
@@ -65,7 +61,62 @@
     </table>
   `;
 }
+async function gerarRelatorio() {
+  const nome = document.getElementById("funcionarioRelatorio").value;
+  const mes = document.getElementById("mesRelatorio").value;
+  const area = document.getElementById("conteudoRelatorio");
 
+  if (!nome || !mes) {
+    area.innerHTML = "<p>Selecione o funcionário e o mês.</p>";
+    return;
+  }
+
+  area.innerHTML = "<p>Carregando relatório...</p>";
+
+  const [ano, numeroMes] = mes.split("-");
+  const inicio = `${ano}-${numeroMes}-01`;
+  const fim = numeroMes === "12"
+    ? `${Number(ano) + 1}-01-01`
+    : `${ano}-${String(Number(numeroMes) + 1).padStart(2, "0")}-01`;
+
+  const { data, error } = await db
+    .from("plantoes")
+    .select("funcionario_nome,data_plantao,setor,horas,valor,status")
+    .eq("funcionario_nome", nome)
+    .gte("data_plantao", inicio)
+    .lt("data_plantao", fim)
+    .order("data_plantao");
+
+  if (error) {
+    area.innerHTML = "Erro: " + error.message;
+    return;
+  }
+
+  const realizados = (data || []).filter(p => p.status === "Realizado");
+  const dias = new Set(realizados.map(p => p.data_plantao)).size;
+  const horas = realizados.reduce((s, p) => s + Number(p.horas), 0);
+  const total = realizados.reduce((s, p) => s + Number(p.valor), 0);
+
+  area.innerHTML = `
+    <h3>${nome}</h3>
+    <p><strong>Mês:</strong> ${mes}</p>
+    <p><strong>Dias trabalhados:</strong> ${dias}</p>
+    <p><strong>Total de horas:</strong> ${horas}</p>
+    <p><strong>Total a receber:</strong> ${moeda(total)}</p>
+    <h3>Plantões realizados</h3>
+    <table>
+      <tr><th>Data</th><th>Setor</th><th>Horas</th><th>Valor</th></tr>
+      ${realizados.map(p => `
+        <tr>
+          <td>${p.data_plantao.split("-").reverse().join("/")}</td>
+          <td>${p.setor}</td>
+          <td>${p.horas}</td>
+          <td>${moeda(p.valor)}</td>
+        </tr>
+      `).join("")}
+    </table>
+  `;
+}
 function imprimirRelatorio() {
   if (!document.getElementById("conteudoRelatorio").innerHTML.trim()) {
     alert("Gere o relatório antes de imprimir.");
