@@ -279,6 +279,7 @@ small{color:#64748b}
 <div id="conteudoRelatorio"></div>
 
 <button onclick="imprimirRelatorio()">IMPRIMIR / SALVAR PDF</button>
+<button onclick="exportarExcel()">EXPORTAR PARA EXCEL</button>
 </div>
 
 </section>
@@ -592,7 +593,33 @@ function imprimirRelatorio(){
   alert("Gere o relatório antes de imprimir.");
   return;
  }
+function exportarExcel() {
+  const area = document.getElementById("conteudoRelatorio");
 
+  if (!area.innerHTML.trim()) {
+    alert("Gere o relatório antes de exportar.");
+    return;
+  }
+
+  const tabela = area.innerHTML;
+  const conteudo = `
+    <html>
+    <head><meta charset="UTF-8"></head>
+    <body>${tabela}</body>
+    </html>
+  `;
+
+  const arquivo = new Blob(
+    ["\ufeff" + conteudo],
+    { type: "application/vnd.ms-excel" }
+  );
+
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(arquivo);
+  link.download = "relatorio_plantoes.xls";
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
  document.body.classList.add("print-report");
 
  window.onafterprint=()=>{
