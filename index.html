@@ -5,8 +5,92 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>PLANTÕES EXTRAS</title>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2">
+ async function gerarRelatorio() {
+  const nome = document.getElementById("funcionarioRelatorio").value;
+  const mes = document.getElementById("mesRelatorio").value;
+  const area = document.getElementById("conteudoRelatorio");
+
+  if (!nome || !mes) {
+    area.innerHTML = "<p>Selecione o funcionário e o mês.</p>";
+    return;
+  }
+
+  const [ano, numeroMes] = mes.split("-");
+  const inicio = `${ano}-${numeroMes}-01`;
+  const fim = numeroMes === "12"
+    ? `${Number(ano) + 1}-01-01`
+    : `${ano}-${String(Number(numeroMes) + 1).padStart(2, "0")}-01`;
+
+  const { data, error } = await db
+    .from("plantoes")
+    .select("funcionario_nome,data_plantao,setor,horas,valor,status")
+    .eq("funcionario_nome", nome)
+    .gte("data_plantao", inicio)
+    .lt("data_plantao", fim)
+    .order("data_plantao");
+
+  if (error) {
+    area.innerHTML = "Erro: " + error.message;
+    return;
+  }
+
+  const realizados = (data || []).filter(p => p.status === "Realizado");
+  const dias = new Set(realizados.map(p => p.data_plantao)).size;
+  const horas = realizados.reduce((s, p) => s + Number(p.horas), 0);
+  const total = realizados.reduce((s, p) => s + Number(p.valor), 0);
+
+  const moeda = v => Number(v).toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL"
+  });
+
+  area.innerHTML = `
+    <h3>${nome}</h3>
+    <p><strong>Mês:</strong> ${mes}</p>
+    <p><strong>Dias trabalhados:</strong> ${dias}</p>
+    <p><strong>Total de horas:</strong> ${horas}</p>
+    <p><strong>Total a receber:</strong> ${moeda(total)}</p>
+    <h3>Plantões realizados</h3>
+    <table>
+      <tr><th>Data</th><th>Setor</th><th>Horas</th><th>Valor</th></tr>
+      ${realizados.map(p => `
+        <tr>
+          <td>${p.data_plantao.split("-").reverse().join("/")}</td>
+          <td>${p.setor}</td>
+          <td>${p.horas}</td>
+          <td>${moeda(p.valor)}</td>
+        </tr>
+      `).join("")}
+    </table>
+  `;
+}
+
+function imprimirRelatorio() {
+  if (!document.getElementById("conteudoRelatorio").innerHTML.trim()) {
+    alert("Gere o relatório antes de imprimir.");
+    return;
+  }
+  document.body.classList.add("print-report");
+  window.print();
+  window.onafterprint = () => {
+    document.body.classList.remove("print-report");
+  };
+}
+</script>
+.report-head{text-align:center;margin-bottom:18px}
+.report-controls{margin-bottom:15px}
+@media print{
+  body.print-report *{visibility:hidden!important}
+  body.print-report #relatorioCard,
+  body.print-report #relatorioCard *{visibility:visible!important}
+  body.print-report #relatorioCard{
+    position:absolute;left:0;top:0;width:100%;
+    box-shadow:none;margin:0;padding:10px
+  }
+  body.print-report #relatorioCard button,
+  body.print-report #relatorioCard .report-controls{display:none!important}
+}<style>
 *{box-sizing:border-box}
 body{margin:0;background:#f1f5f9;color:#172033;font-family:Arial,sans-serif}
 header{background:#123b63;color:white;padding:22px;text-align:center}
@@ -93,6 +177,22 @@ small{color:#64748b}
 <p><small>Os funcionários são cadastrados automaticamente quando o primeiro plantão é salvo.</small></p>
 </div>
 </section>
+<div class="card" id="relatorioCard">
+  <h2>RELATÓRIO INDIVIDUAL</h2>
+
+  <label>Funcionário</label>
+  <select id="funcionarioRelatorio">
+    <option value="">Selecione o funcionário</option>
+  </select>
+
+  <label>Mês de referência</label>
+  <input type="month" id="mesRelatorio">
+
+  <button onclick="gerarRelatorio()">GERAR RELATÓRIO</button>
+  <div id="conteudoRelatorio"></div>
+
+  <button onclick="imprimirRelatorio()">IMPRIMIR / SALVAR PDF</button>
+</div>
 </main>
 
 <script>
@@ -157,7 +257,7 @@ async function carregar(){
  const linhas=data||[];
  document.getElementById("qtd").textContent=linhas.length;
  document.getElementById("horas").textContent=linhas.reduce((s,p)=>s+Number(p.horas),0).toLocaleString("pt-BR");
- document.getElementById("total").textContent=moeda(linhas.reduce((s,p)=>s+Number(p.valor),0));
+ document.getElementById("total").textContent=moeda(linhas.filter(p=>p.status==="Realizado").reduce((s,p)=>s+Number(p.valor),0));
  document.getElementById("lista").innerHTML=linhas.map(p=>`
  <tr>
  <td>${escapar(p.funcionario_nome)}</td>
@@ -171,6 +271,19 @@ async function carregar(){
  <td><button class="danger" onclick="excluir('${p.id}')">Excluir</button></td>
  </tr>`).join("");
  if(!linhas.length) document.getElementById("lista").innerHTML='<tr><td colspan="7">Nenhum plantão cadastrado neste mês.</td></tr>';
+  const {data:funcionarios,error:erroFuncionarios}=await db
+   .from("plantoes")
+   .select("funcionario_nome");
+
+ if(!erroFuncionarios){
+   const nomes=[...new Set((funcionarios||[])
+     .map(p=>(p.funcionario_nome||"").trim())
+     .filter(Boolean))].sort();
+
+   document.getElementById("funcionarioRelatorio").innerHTML=
+     '<option value="">Selecione o funcionário</option>'+
+     nomes.map(n=>`<option value="${escapar(n)}">${escapar(n)}</option>`).join("");
+ }
 }
 
 document.getElementById("formPlantao").addEventListener("submit",async e=>{
