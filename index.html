@@ -589,37 +589,13 @@ async function gerarRelatorio(){
 }
 
 function imprimirRelatorio(){
- if(!document.getElementById("conteudoRelatorio").innerHTML.trim()){
+ const area=document.getElementById("conteudoRelatorio");
+
+ if(!area.innerHTML.trim()){
   alert("Gere o relatório antes de imprimir.");
   return;
  }
-function exportarExcel() {
-  const area = document.getElementById("conteudoRelatorio");
 
-  if (!area.innerHTML.trim()) {
-    alert("Gere o relatório antes de exportar.");
-    return;
-  }
-
-  const tabela = area.innerHTML;
-  const conteudo = `
-    <html>
-    <head><meta charset="UTF-8"></head>
-    <body>${tabela}</body>
-    </html>
-  `;
-
-  const arquivo = new Blob(
-    ["\ufeff" + conteudo],
-    { type: "application/vnd.ms-excel" }
-  );
-
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(arquivo);
-  link.download = "relatorio_plantoes.xls";
-  link.click();
-  URL.revokeObjectURL(link.href);
-}
  document.body.classList.add("print-report");
 
  window.onafterprint=()=>{
@@ -627,6 +603,59 @@ function exportarExcel() {
  };
 
  window.print();
+}
+
+function exportarExcel(){
+ const area=document.getElementById("conteudoRelatorio");
+
+ if(!area.innerHTML.trim() || !area.querySelector("h3")){
+  alert("Gere o relatório antes de exportar.");
+  return;
+ }
+
+ const linhas=[];
+
+ function csvCelula(valor){
+  return '"' + String(valor ?? "").replace(/"/g,'""') + '"';
+ }
+
+ area.querySelectorAll("h3,p").forEach(elemento=>{
+  const texto=elemento.innerText.trim();
+  if(texto){
+   linhas.push(csvCelula(texto));
+  }
+ });
+
+ linhas.push("");
+
+ const tabela=area.querySelector("table");
+
+ if(tabela){
+  tabela.querySelectorAll("tr").forEach(tr=>{
+   const celulas=[...tr.querySelectorAll("th,td")];
+   linhas.push(celulas.map(c=>csvCelula(c.innerText.trim())).join(";"));
+  });
+ }
+
+ const conteudo="\ufeff"+linhas.join("\r\n");
+
+ const arquivo=new Blob([conteudo],{
+  type:"text/csv;charset=utf-8;"
+ });
+
+ const url=URL.createObjectURL(arquivo);
+ const link=document.createElement("a");
+
+ link.href=url;
+ link.download="relatorio_plantoes.csv";
+
+ document.body.appendChild(link);
+ link.click();
+ document.body.removeChild(link);
+
+ setTimeout(()=>{
+  URL.revokeObjectURL(url);
+ },1000);
 }
 
 db.auth.getSession().then(({data})=>{
